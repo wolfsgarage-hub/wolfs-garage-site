@@ -153,6 +153,13 @@ export default async function handler(req, res) {
   const host = (u) => { try { return new URL(u).host.replace(/^www\./, ''); } catch { return null; } };
   const officialUrl = e.official_url && host(e.official_url)
     && host(e.official_url) !== host(e.source_url) ? e.official_url : null;
+  // Public flyer files are shown in full, with a separate link to event information.
+  const flyerUrl = (() => {
+    try {
+      const url = new URL(e.flyer_url);
+      return url.protocol === 'https:' && !url.username && !url.password ? url.href : null;
+    } catch { return null; }
+  })();
   const desc = (summary || ('Automotive event in ' + cityState + '.')).slice(0, 300);
 
   const ld = {
@@ -172,7 +179,7 @@ export default async function handler(req, res) {
   if (e.access_type === 'public_free') ld.isAccessibleForFree = true;
   if (e.organizer_name) ld.organizer = { '@type': 'Organization', name: e.organizer_name, url: e.organizer_website || undefined };
   if (e.registration_url) ld.offers = { '@type': 'Offer', url: e.registration_url };
-  if (e.flyer_url) ld.image = e.flyer_url;
+  if (flyerUrl) ld.image = flyerUrl;
 
   const meta = (passed ? '<meta name="robots" content="noindex">' : '')
     + '<meta name="description" content="' + esc(desc) + '">'
@@ -182,12 +189,12 @@ export default async function handler(req, res) {
     + '<meta property="og:type" content="website">'
     + '<meta property="og:url" content="' + SITE + '/events/' + esc(e.slug) + '">'
     + '<meta property="og:site_name" content="Wolf&#39;s Garage">'
-    + '<meta property="og:image" content="' + (e.flyer_url ? esc(e.flyer_url) : OG_IMG) + '">'
-    + '<meta property="og:image:alt" content="' + (e.flyer_url ? 'Event flyer for ' + esc(e.title) : 'Wolf&#39;s Garage logo') + '">'
+    + '<meta property="og:image" content="' + (flyerUrl ? esc(flyerUrl) : OG_IMG) + '">'
+    + '<meta property="og:image:alt" content="' + (flyerUrl ? 'Event flyer for ' + esc(e.title) : 'Wolf&#39;s Garage logo') + '">'
     + '<meta name="twitter:card" content="summary_large_image">'
     + '<meta name="twitter:title" content="' + esc(e.title) + '">'
     + '<meta name="twitter:description" content="' + esc(desc) + '">'
-    + '<meta name="twitter:image" content="' + (e.flyer_url ? esc(e.flyer_url) : OG_IMG) + '">'
+    + '<meta name="twitter:image" content="' + (flyerUrl ? esc(flyerUrl) : OG_IMG) + '">'
     + '<script type="application/ld+json">' + JSON.stringify(ld).replace(/</g, '\\u003c') + '</script>'
     + '<script type="application/ld+json">' + JSON.stringify({
         '@context': 'https://schema.org', '@type': 'BreadcrumbList',
@@ -225,11 +232,14 @@ export default async function handler(req, res) {
     + (e.claimed ? '<span class="badge badge-ok">CLAIMED</span>' : '')
     + (e.is_recurring ? '<span class="badge badge-ok">RECURRING</span>' : '') + '</p>'
     + (summary ? '<div class="panel"><p>' + esc(summary) + '</p></div>' : '')
-    + (e.flyer_url
-      ? '<div class="panel" style="padding:0;overflow:hidden">'
-        + '<a href="' + esc(officialUrl || ('/events/' + e.slug)) + '" target="_blank" rel="noopener">'
-        + '<img src="' + esc(e.flyer_url) + '" alt="Event flyer for ' + esc(e.title) + '" style="width:100%;display:block" loading="lazy" decoding="async"></a>'
-        + '<p class="typewriter" style="padding:8px 14px">Flyer from the organizer&rsquo;s public event promotion. Organizer and want it changed or removed? Use the correction form below.</p></div>'
+    + (flyerUrl
+      ? '<section class="panel" aria-labelledby="event-flyer-heading">'
+        + '<h2 id="event-flyer-heading">Event flyer</h2>'
+        + '<a id="event-flyer-image-link" href="' + esc(flyerUrl) + '" target="_blank" rel="noopener noreferrer" aria-label="Open full-size flyer for ' + esc(e.title) + '">'
+        + '<img id="event-flyer-image" src="' + esc(flyerUrl) + '" alt="Event flyer for ' + esc(e.title) + '" style="display:block;width:auto;max-width:100%;height:auto;margin:auto" decoding="async"></a>'
+        + '<p id="event-flyer-action" style="margin-top:12px"><a class="btn-ghost" href="' + esc(flyerUrl) + '" target="_blank" rel="noopener noreferrer">Open full-size flyer</a></p>'
+        + '<p id="event-flyer-unavailable" hidden>Flyer unavailable. Event details are below.</p>'
+        + '<p class="typewriter" style="margin-top:8px">Organizer and want the flyer changed or removed? Use the correction form below.</p></section>'
       : '')
     + '<div class="panel"><h2>When</h2>' + occHtml
     + (e.series_rule ? '<p class="typewriter" style="margin-top:8px">Series: ' + esc(e.series_rule) + '</p>' : '')
@@ -276,6 +286,9 @@ export default async function handler(req, res) {
     + relHtml
     + '<div class="panel"><h2>Make a day of it</h2><p>Check the <a href="/directory">Hot Rodder Directory</a> for automotive businesses worth a stop near this event.</p></div>'
     + '<script>'
+    + 'var flyerImage=document.getElementById("event-flyer-image");'
+    + 'if(flyerImage){var showMissingFlyer=function(){document.getElementById("event-flyer-image-link").hidden=true;document.getElementById("event-flyer-action").hidden=true;document.getElementById("event-flyer-unavailable").hidden=false;};'
+    + 'flyerImage.addEventListener("error",showMissingFlyer,{once:true});if(flyerImage.complete&&!flyerImage.naturalWidth)showMissingFlyer();}'
     + 'function wgPost(form,action,extra,msgEl){form.addEventListener("submit",async function(ev){ev.preventDefault();'
     + 'var fd=new FormData(form),body={action:action,slug:' + JSON.stringify(e.slug) + '};fd.forEach(function(v,k){body[k]=v;});Object.assign(body,extra||{});'
     + 'var m=document.getElementById(msgEl);m.style.display="block";m.textContent="Sending...";'
